@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#1a3c5e">
+<title>Obhlídka — Rekonstrukce Vrána</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+  :root{
+    --primary:#1a3c5e; --accent:#e8842c; --bg:#f4f6f8; --card:#fff;
+    --text:#22303c; --muted:#6b7a88; --border:#dde3e9; --danger:#c0392b; --ok:#2e8b57;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  body{margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); font-size:16px;}
+  header{background:var(--primary); color:#fff; padding:14px 16px; position:sticky; top:0; z-index:50; display:flex; align-items:center; gap:10px;}
+  header h1{font-size:17px; margin:0; font-weight:600; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .back-btn{background:none;border:none;color:#fff;font-size:22px;padding:0 6px;cursor:pointer;}
+  main{padding:14px; max-width:640px; margin:0 auto; padding-bottom:90px;}
+  .card{background:var(--card); border:1px solid var(--border); border-radius:12px; padding:14px; margin-bottom:12px;}
+  .card h3{margin:0 0 10px; font-size:15px; color:var(--primary);}
+  label{display:block; font-size:13px; color:var(--muted); margin:10px 0 4px; font-weight:600;}
+  input[type=text],input[type=tel],input[type=number],textarea,select{
+    width:100%; padding:10px 12px; border:1px solid var(--border); border-radius:8px;
+    font-size:16px; background:#fff; color:var(--text); font-family:inherit;
+  }
+  textarea{min-height:70px; resize:vertical;}
+  .row{display:flex; gap:8px;}
+  .row>*{flex:1; min-width:0;}
+  .chips{display:flex; flex-wrap:wrap; gap:6px; margin-top:4px;}
+  .chip{padding:7px 12px; border:1px solid var(--border); border-radius:20px; background:#fff; font-size:14px; cursor:pointer; user-select:none;}
+  .chip.on{background:var(--primary); color:#fff; border-color:var(--primary);}
+  .btn{display:block; width:100%; padding:13px; border:none; border-radius:10px; font-size:16px; font-weight:600; cursor:pointer; margin-top:10px;}
+  .btn-primary{background:var(--primary); color:#fff;}
+  .btn-accent{background:var(--accent); color:#fff;}
+  .btn-ghost{background:#fff; color:var(--primary); border:1px solid var(--border);}
+  .btn-danger{background:#fff; color:var(--danger); border:1px solid var(--border);}
+  .btn:disabled{opacity:.5;}
+  .list-item{background:var(--card); border:1px solid var(--border); border-radius:12px; padding:14px; margin-bottom:10px; cursor:pointer; display:flex; align-items:center; gap:12px;}
+  .list-item .info{flex:1; min-width:0;}
+  .list-item .title{font-weight:600;}
+  .list-item .sub{font-size:13px; color:var(--muted); margin-top:2px;}
+  .badge{background:var(--bg); border-radius:14px; padding:3px 10px; font-size:12px; color:var(--muted); white-space:nowrap;}
+  .photo-grid{display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin-top:8px;}
+  .photo-grid .ph{position:relative; aspect-ratio:1; border-radius:8px; overflow:hidden; background:#e5eaef;}
+  .photo-grid img{width:100%; height:100%; object-fit:cover;}
+  .photo-grid .del{position:absolute; top:2px; right:2px; background:rgba(0,0,0,.55); color:#fff; border:none; border-radius:50%; width:22px; height:22px; font-size:13px; line-height:1; cursor:pointer;}
+  .add-photo{aspect-ratio:1; border:2px dashed var(--border); border-radius:8px; display:flex; align-items:center; justify-content:center; font-size:26px; color:var(--muted); cursor:pointer; background:#fff;}
+  .fab{position:fixed; bottom:18px; left:50%; transform:translateX(-50%); width:calc(100% - 28px); max-width:612px; z-index:40;}
+  .empty{text-align:center; color:var(--muted); padding:40px 20px; font-size:15px;}
+  .seg{display:flex; border:1px solid var(--border); border-radius:8px; overflow:hidden; margin-top:4px;}
+  .seg button{flex:1; padding:9px 4px; border:none; background:#fff; font-size:13px; cursor:pointer; color:var(--text);}
+  .seg button.on{background:var(--primary); color:#fff;}
+  .hidden{display:none !important;}
+  .toast{position:fixed; bottom:80px; left:50%; transform:translateX(-50%); background:var(--text); color:#fff; padding:10px 18px; border-radius:20px; font-size:14px; z-index:100; opacity:0; transition:opacity .3s; pointer-events:none; white-space:nowrap;}
+  .toast.show{opacity:1;}
+  .counter{display:flex; align-items:center; gap:10px; margin-top:4px;}
+  .counter button{width:38px; height:38px; border-radius:8px; border:1px solid var(--border); background:#fff; font-size:19px; cursor:pointer;}
+  .counter span{min-width:28px; text-align:center; font-weight:600;}
+  .version{text-align:center; color:var(--muted); font-size:12px; margin-top:20px;}
+</style>
+</head>
+<body>
+<header>
+  <button class="back-btn hidden" id="backBtn" onclick="goBack()">‹</button>
+  <h1 id="headerTitle">Obhlídky — Vrána</h1>
+</header>
+<main id="main"></main>
+<div class="toast" id="toast"></div>
+<input type="file" id="photoInput" accept="image/*" capture="environment" multiple class="hidden">
+
+<script>
+"use strict";
+/* ============================================================
+   Obhlídková apka — Rekonstrukce Vrána  (v1.0)
+   Jeden soubor. Data: localStorage (text) + IndexedDB (fotky).
+   Export: ZIP s OBHLIDKA_<klient>.md + obhlidka.json + fotky/
+   ============================================================ */
+
+const VERSION = "1.0";
+
+/* ---------- Definice checklistů (upravitelné) ---------- */
+/* Pole typu: select (jedna volba), chips (více voleb), counter, text, textarea, yesno */
+const COMMON_FIELDS = [
+  {k:"rozmery", t:"dims", label:"Rozměry (m)"},
+  {k:"steny", t:"chips", label:"Stěny — co se dělá", opts:["malování","štukování","stěrka","škrábání","omítka nová","tapety","bourání příčky","nová příčka","nic"]},
+  {k:"steny_stav", t:"select", label:"Stav stěn", opts:["dobrý","praskliny","nerovné","vlhkost","nutná diagnostika"]},
+  {k:"podlaha", t:"select", label:"Podlaha — plán", opts:["zůstává","vinyl","laminát","dlažba","parkety renovace","koberec","jiné"]},
+  {k:"podlaha_stav", t:"select", label:"Stav podkladu podlahy", opts:["rovný","nutná nivelace","dřevěný záklop","beton poškozený","neznámý"]},
+  {k:"strop", t:"select", label:"Strop", opts:["v pořádku","praskliny","SDK podhled nový","snížení + LED","štuky/lišty"]},
+  {k:"el_zasuvky", t:"counter", label:"Zásuvky (ks)"},
+  {k:"el_vypinace", t:"counter", label:"Vypínače (ks)"},
+  {k:"el_svetla", t:"counter", label:"Světla / vývody (ks)"},
+];
+
+const ROOM_TYPES = {
+  "Koupelna":[
+    {k:"vana_sprcha", t:"select", label:"Vana / sprcha", opts:["vana","sprchový kout","vana → sprcha","sprcha → vana","obojí"]},
+    {k:"obklady_stav", t:"select", label:"Stav obkladů", opts:["dobré","staré — bourat","vlhkost/plíseň","umakart"]},
+    {k:"obklad_format", t:"text", label:"Formát obkladů (přání klienta)", ph:"např. 600×1200"},
+    {k:"obklad_vyska", t:"select", label:"Výška obkladu", opts:["do stropu","2 m","1,2 m","jen sprcha/vana"]},
+    {k:"wc_typ", t:"select", label:"WC", opts:["není","kombi","závěsné (Geberit)","kombi → závěsné"]},
+    {k:"stoupacky", t:"counter", label:"Stoupačky (ks)"},
+    {k:"stoupacky_stav", t:"select", label:"Stav stoupaček", opts:["plast — OK","ocel — měnit","litina — posoudit","neviditelné"]},
+    {k:"okno", t:"yesno", label:"Okno v koupelně"},
+    {k:"nika", t:"yesno", label:"Nika ve sprše"},
+    {k:"podlahove_topeni", t:"yesno", label:"El. rohože do podlahy"},
+  ],
+  "WC":[
+    {k:"wc_typ", t:"select", label:"WC", opts:["kombi","závěsné (Geberit)","kombi → závěsné"]},
+    {k:"obklady_stav", t:"select", label:"Obklady", opts:["zůstávají","bourat + nové","jen malovat"]},
+    {k:"stoupacky", t:"counter", label:"Stoupačky (ks)"},
+  ],
+  "Kuchyň":[
+    {k:"linka", t:"select", label:"Kuchyňská linka", opts:["zůstává","demontáž","nová na míru","nová IKEA/hotová"]},
+    {k:"backsplash", t:"select", label:"Zástěna (backsplash)", opts:["obklad","sklo/deska","jen malovat","zůstává"]},
+    {k:"digestor", t:"select", label:"Digestoř / větrání", opts:["do šachty","recirkulace","není — řešit"]},
+    {k:"plyn", t:"yesno", label:"Plyn v kuchyni"},
+    {k:"voda_pripojeni", t:"select", label:"Voda — změna dispozice", opts:["ne","posun dřezu","nové rozvody"]},
+  ],
+  "Pokoj":[
+    {k:"zarubne", t:"select", label:"Zárubně", opts:["dřevo — zůstávají","kov — natřít","kov — vybourat","nové obložkové"]},
+    {k:"dvere", t:"select", label:"Dveře", opts:["zůstávají","nové","posuvné JAP","bez dveří"]},
+    {k:"radiator", t:"select", label:"Radiátor", opts:["zůstává","natřít","vyměnit","přesunout","není"]},
+    {k:"okna", t:"select", label:"Okna", opts:["plast — OK","dřevo — natřít","kastlová","měnit (info)"]},
+  ],
+  "Chodba":[
+    {k:"rozvadec", t:"select", label:"Rozvodná skříň", opts:["v pořádku","stará — měnit","přesunout"]},
+    {k:"dvere_vchodove", t:"select", label:"Vchodové dveře", opts:["zůstávají","nové (HT Delta Magnum)","nové — jiné"]},
+    {k:"vestavna_skrin", t:"yesno", label:"Vestavěná skříň"},
+  ],
+  "Jiná místnost":[]
+};
+/* Pokoj = i ložnice/obývák/dětský — liší se jen názvem */
+const ROOM_TYPE_FOR = (typ)=> ROOM_TYPES[typ] !== undefined ? typ : "Pokoj";
+
+const GENERAL_FIELDS = [
+  {k:"typ_domu", t:"select", label:"Typ domu", opts:["panelák","činžák (cihla)","rodinný dům","novostavba"]},
+  {k:"patro", t:"text", label:"Patro / výtah", ph:"např. 4. patro, bez výtahu"},
+  {k:"rozsah", t:"select", label:"Rozsah rekonstrukce", opts:["kompletní","částečná","jen koupelna/jádro","refresh (malování+podlahy)"]},
+  {k:"obydleny", t:"yesno", label:"Bydlí v bytě lidé během reko"},
+  {k:"jadro", t:"select", label:"Typ jádra (panelák)", opts:["—","umakart","zděné","moderní/hotové"]},
+  {k:"podlahove_topeni", t:"select", label:"Podlahové topení", opts:["ne","teplovodní","el. rohože","plánuje se"]},
+  {k:"elektro_rozsah", t:"select", label:"Elektro — rozsah", opts:["beze změn","částečné úpravy","kompletně nové rozvody"]},
+  {k:"voda_rozsah", t:"select", label:"Instalatér — rozsah", opts:["základ (baterie/sifony)","standard (nové rozvody)","komplet (i stoupačka)"]},
+  {k:"sdk", t:"chips", label:"SDK prvky v bytě", opts:["podhledy","snížení+LED","předstěna WC","kastlíky stoupaček","příčky","JAP pouzdro","nika","žádné"]},
+];
+
+/* ---------- Stav ---------- */
+let state = { view:"home", inspId:null, roomId:null };
+let db = null;
+
+function loadData(){ try{ return JSON.parse(localStorage.getItem("vrana_obhlidky")||"[]"); }catch(e){ return []; } }
+function saveData(d){ localStorage.setItem("vrana_obhlidky", JSON.stringify(d)); }
+function getInsp(){ return loadData().find(i=>i.id===state.inspId); }
+function updateInsp(fn){ const d=loadData(); const i=d.find(x=>x.id===state.inspId); if(i){ fn(i); i.updated=Date.now(); saveData(d);} }
+function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,7); }
+
+/* ---------- IndexedDB pro fotky ---------- */
+function openDB(){
+  return new Promise((res,rej)=>{
+    const r = indexedDB.open("vrana_fotky",1);
+    r.onupgradeneeded = e=>{ e.target.result.createObjectStore("photos",{keyPath:"id"}); };
+    r.onsuccess = e=>res(e.target.result);
+    r.onerror = ()=>rej(r.error);
+  });
+}
+function putPhoto(rec){ return new Promise((res,rej)=>{ const t=db.transaction("photos","readwrite"); t.objectStore("photos").put(rec); t.oncomplete=res; t.onerror=()=>rej(t.error); }); }
+function getPhoto(id){ return new Promise((res,rej)=>{ const r=db.transaction("photos").objectStore("photos").get(id); r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); }); }
+function delPhoto(id){ return new Promise((res,rej)=>{ const t=db.transaction("photos","readwrite"); t.objectStore("photos").delete(id); t.oncomplete=res; t.onerror=()=>rej(t.error); }); }
+
+/* Komprese fotky na max 1600 px, JPEG 0.8 */
+function compressImage(file){
+  return new Promise((res,rej)=>{
+    const img = new Image();
+    img.onload = ()=>{
+      const MAX=1600;
+      let w=img.width, h=img.height;
+      if(Math.max(w,h)>MAX){ const s=MAX/Math.max(w,h); w=Math.round(w*s); h=Math.round(h*s); }
+      const c=document.createElement("canvas"); c.width=w; c.height=h;
+      c.getContext("2d").drawImage(img,0,0,w,h);
+      c.toBlob(b=> b?res(b):rej(new Error("compress fail")), "image/jpeg", 0.8);
+      URL.revokeObjectURL(img.src);
+    };
+    img.onerror = rej;
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+/* ---------- UI helpers ---------- */
+const $ = s=>document.querySelector(s);
+function esc(s){ return (s||"").replace(/[&<>"]/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function toast(msg){ const t=$("#toast"); t.textContent=msg; t.classList.add("show"); setTimeout(()=>t.classList.remove("show"),2200); }
+function setHeader(title, back){ $("#headerTitle").textContent=title; $("#backBtn").classList.toggle("hidden",!back); }
+
+function goBack(){
+  if(state.view==="room"){ state.view="insp"; state.roomId=null; }
+  else if(state.view==="insp"||state.view==="general"){ state.view = state.view==="general" ? "insp" : "home"; }
+  render();
+}
+
+/* ---------- Render: domovská obrazovka ---------- */
+function renderHome(){
+  setHeader("Obhlídky — Vrána", false);
+  const data = loadData().sort((a,b)=>b.updated-a.updated);
+  let h = "";
+  if(!data.length) h = `<div class="empty">Zatím žádná obhlídka.<br>Klepni na tlačítko dole a začni.</div>`;
+  for(const i of data){
+    const nRooms = i.rooms.length;
+    const nPhotos = i.rooms.reduce((s,r)=>s+r.photos.length,0);
+    h += `<div class="list-item" onclick="openInsp('${i.id}')">
+      <div class="info">
+        <div class="title">${esc(i.klient||"(bez jména)")}</div>
+        <div class="sub">${esc(i.adresa||"")} · ${new Date(i.updated).toLocaleDateString("cs-CZ")}</div>
+      </div>
+      <span class="badge">${nRooms} míst. / ${nPhotos} fotek</span>
+    </div>`;
+  }
+  h += `<div class="version">Obhlídková apka Rekonstrukce Vrána · v${VERSION}</div>`;
+  h += `<div class="fab"><button class="btn btn-accent" onclick="newInsp()">+ Nová obhlídka</button></div>`;
+  $("#main").innerHTML = h;
+}
+
+function newInsp(){
+  const d = loadData();
+  const insp = { id:uid(), klient:"", telefon:"", adresa:"", general:{}, poznamka:"", rooms:[], created:Date.now(), updated:Date.now() };
+  d.push(insp); saveData(d);
+  state.inspId = insp.id; state.view = "insp"; render();
+}
+function openInsp(id){ state.inspId=id; state.view="insp"; render(); }
+
+/* ---------- Render: detail obhlídky ---------- */
+function renderInsp(){
+  const i = getInsp(); if(!i){ state.view="home"; return render(); }
+  setHeader(i.klient || "Nová obhlídka", true);
+  let h = `<div class="card">
+    <h3>Klient</h3>
+    <label>Jméno a příjmení</label><input type="text" value="${esc(i.klient)}" onchange="fld('klient',this.value)">
+    <div class="row">
+      <div><label>Telefon</label><input type="tel" value="${esc(i.telefon)}" onchange="fld('telefon',this.value)"></div>
+    </div>
+    <label>Adresa nemovitosti</label><input type="text" value="${esc(i.adresa)}" onchange="fld('adresa',this.value)">
+  </div>`;
+
+  h += `<div class="card"><h3>Obecné info o bytě</h3>${renderFields(GENERAL_FIELDS, i.general, "gen")}</div>`;
+
+  h += `<div class="card"><h3>Místnosti</h3>`;
+  if(!i.rooms.length) h += `<div class="empty" style="padding:14px">Zatím žádná místnost.</div>`;
+  for(const r of i.rooms){
+    h += `<div class="list-item" style="margin-bottom:8px" onclick="openRoom('${r.id}')">
+      <div class="info"><div class="title">${esc(r.nazev)}</div><div class="sub">${esc(r.typ)}</div></div>
+      <span class="badge">${r.photos.length} 📷</span>
+    </div>`;
+  }
+  h += `<div class="chips" id="addRoomChips">`;
+  for(const t of ["Koupelna","WC","Kuchyň","Obývák","Ložnice","Dětský pokoj","Pokoj","Chodba","Jiná místnost"])
+    h += `<span class="chip" onclick="addRoom('${t}')">+ ${t}</span>`;
+  h += `</div></div>`;
+
+  h += `<div class="card"><h3>Celková poznámka / zadání klienta</h3>
+    <textarea placeholder="Co klient chce, dohodnuté detaily, termíny…" onchange="fld('poznamka',this.value)">${esc(i.poznamka)}</textarea>
+  </div>`;
+
+  h += `<button class="btn btn-primary" onclick="exportZip()">📦 Exportovat balíček pro Beku</button>`;
+  h += `<button class="btn btn-danger" onclick="deleteInsp()">Smazat obhlídku</button>`;
+  $("#main").innerHTML = h;
+}
+
+function fld(k,v){ updateInsp(i=>i[k]=v); if(k==="klient") setHeader(v||"Nová obhlídka", true); }
+
+function addRoom(typ){
+  const nazev = typ==="Jiná místnost" ? (prompt("Název místnosti:")||"Místnost") : typ;
+  const insp = getInsp();
+  const same = insp.rooms.filter(r=>r.typ===typ).length;
+  const room = { id:uid(), typ, nazev: same? `${nazev} ${same+1}` : nazev, fields:{}, poznamka:"", photos:[] };
+  updateInsp(i=>i.rooms.push(room));
+  state.roomId = room.id; state.view="room"; render();
+}
+function openRoom(id){ state.roomId=id; state.view="room"; render(); }
+
+function deleteInsp(){
+  if(!confirm("Opravdu smazat celou obhlídku včetně fotek?")) return;
+  const i = getInsp();
+  (async()=>{ for(const r of i.rooms) for(const p of r.photos) await delPhoto(p); })();
+  saveData(loadData().filter(x=>x.id!==state.inspId));
+  state.view="home"; render();
+}
+
+/* ---------- Render: místnost ---------- */
+function renderRoom(){
+  const i = getInsp(); const r = i && i.rooms.find(x=>x.id===state.roomId);
+  if(!r){ state.view="insp"; return render(); }
+  setHeader(r.nazev, true);
+  const typeFields = ROOM_TYPES[ROOM_TYPE_FOR(r.typ)] || [];
+  let h = `<div class="card"><h3>Název místnosti</h3>
+    <input type="text" value="${esc(r.nazev)}" onchange="roomFld('nazev',this.value)"></div>`;
+  h += `<div class="card"><h3>Fotky (${r.photos.length})</h3><div class="photo-grid" id="photoGrid">
+    <div class="add-photo" onclick="pickPhotos()">📷+</div></div></div>`;
+  h += `<div class="card"><h3>Základní checklist</h3>${renderFields(COMMON_FIELDS, r.fields, "room")}</div>`;
+  if(typeFields.length) h += `<div class="card"><h3>Specifika — ${esc(ROOM_TYPE_FOR(r.typ))}</h3>${renderFields(typeFields, r.fields, "room")}</div>`;
+  h += `<div class="card"><h3>Poznámka k místnosti</h3>
+    <textarea onchange="roomFld('poznamka',this.value)">${esc(r.poznamka)}</textarea></div>`;
+  h += `<button class="btn btn-ghost" onclick="goBack()">‹ Zpět na obhlídku</button>`;
+  h += `<button class="btn btn-danger" onclick="deleteRoom()">Smazat místnost</button>`;
+  $("#main").innerHTML = h;
+  renderPhotoGrid();
+}
+
+function roomFld(k,v){ updateInsp(i=>{ const r=i.rooms.find(x=>x.id===state.roomId); if(r) r[k]=v; }); if(k==="nazev") setHeader(v,true); }
+function deleteRoom(){
+  if(!confirm("Smazat místnost včetně fotek?")) return;
+  const i=getInsp(); const r=i.rooms.find(x=>x.id===state.roomId);
+  (async()=>{ for(const p of r.photos) await delPhoto(p); })();
+  updateInsp(x=>{ x.rooms = x.rooms.filter(y=>y.id!==state.roomId); });
+  goBack();
+}
+
+/* ---------- Generické renderování polí ---------- */
+function renderFields(defs, values, scope){
+  let h="";
+  for(const f of defs){
+    const v = values[f.k];
+    h += `<label>${esc(f.label)}</label>`;
+    if(f.t==="select"){
+      h += `<div class="chips">`;
+      for(const o of f.opts) h += `<span class="chip ${v===o?'on':''}" onclick="setFld('${scope}','${f.k}',${JSON.stringify(o).replace(/"/g,'&quot;')},'select')">${esc(o)}</span>`;
+      h += `</div>`;
+    } else if(f.t==="chips"){
+      const arr = Array.isArray(v)?v:[];
+      h += `<div class="chips">`;
+      for(const o of f.opts) h += `<span class="chip ${arr.includes(o)?'on':''}" onclick="setFld('${scope}','${f.k}',${JSON.stringify(o).replace(/"/g,'&quot;')},'chips')">${esc(o)}</span>`;
+      h += `</div>`;
+    } else if(f.t==="counter"){
+      const n = v||0;
+      h += `<div class="counter">
+        <button onclick="setFld('${scope}','${f.k}',-1,'counter')">−</button><span>${n}</span>
+        <button onclick="setFld('${scope}','${f.k}',1,'counter')">+</button></div>`;
+    } else if(f.t==="yesno"){
+      h += `<div class="chips">
+        <span class="chip ${v==='ano'?'on':''}" onclick="setFld('${scope}','${f.k}','ano','select')">ano</span>
+        <span class="chip ${v==='ne'?'on':''}" onclick="setFld('${scope}','${f.k}','ne','select')">ne</span></div>`;
+    } else if(f.t==="dims"){
+      const d = v||{};
+      h += `<div class="row">
+        <input type="number" step="0.1" inputmode="decimal" placeholder="délka" value="${d.d||''}" onchange="setDim('${scope}','${f.k}','d',this.value)">
+        <input type="number" step="0.1" inputmode="decimal" placeholder="šířka" value="${d.s||''}" onchange="setDim('${scope}','${f.k}','s',this.value)">
+        <input type="number" step="0.1" inputmode="decimal" placeholder="výška" value="${d.v||''}" onchange="setDim('${scope}','${f.k}','v',this.value)">
+      </div>`;
+    } else if(f.t==="text"){
+      h += `<input type="text" placeholder="${esc(f.ph||'')}" value="${esc(v||'')}" onchange="setFld('${scope}','${f.k}',this.value,'text')">`;
+    } else if(f.t==="textarea"){
+      h += `<textarea onchange="setFld('${scope}','${f.k}',this.value,'text')">${esc(v||'')}</textarea>`;
+    }
+  }
+  return h;
+}
+
+function targetValues(scope, i){
+  if(scope==="gen") return i.general;
+  const r = i.rooms.find(x=>x.id===state.roomId); return r ? r.fields : {};
+}
+function setFld(scope,k,val,type){
+  updateInsp(i=>{
+    const t = targetValues(scope,i);
+    if(type==="select"){ t[k] = t[k]===val ? undefined : val; }
+    else if(type==="chips"){ let a=Array.isArray(t[k])?t[k]:[]; a = a.includes(val)? a.filter(x=>x!==val) : [...a,val]; t[k]=a; }
+    else if(type==="counter"){ t[k] = Math.max(0,(t[k]||0)+val); }
+    else t[k]=val;
+  });
+  render();
+}
+function setDim(scope,k,axis,val){
+  updateInsp(i=>{ const t=targetValues(scope,i); t[k]=t[k]||{}; t[k][axis]=val; });
+}
+
+/* ---------- Fotky ---------- */
+function pickPhotos(){ $("#photoInput").click(); }
+document.getElementById("photoInput").addEventListener("change", async e=>{
+  const files=[...e.target.files]; e.target.value="";
+  if(!files.length) return;
+  toast("Ukládám fotky…");
+  for(const f of files){
+    try{
+      const blob = await compressImage(f);
+      const id = uid();
+      await putPhoto({id, blob});
+      updateInsp(i=>{ const r=i.rooms.find(x=>x.id===state.roomId); if(r) r.photos.push(id); });
+    }catch(err){ toast("Chyba u fotky: "+err.message); }
+  }
+  render();
+});
+
+async function renderPhotoGrid(){
+  const i=getInsp(); const r=i && i.rooms.find(x=>x.id===state.roomId); if(!r) return;
+  const grid=$("#photoGrid"); if(!grid) return;
+  for(const pid of r.photos){
+    const rec = await getPhoto(pid); if(!rec) continue;
+    const div=document.createElement("div"); div.className="ph";
+    const img=document.createElement("img"); img.src=URL.createObjectURL(rec.blob);
+    const del=document.createElement("button"); del.className="del"; del.textContent="×";
+    del.onclick=async ev=>{ ev.stopPropagation();
+      if(!confirm("Smazat fotku?")) return;
+      await delPhoto(pid);
+      updateInsp(x=>{ const rr=x.rooms.find(y=>y.id===state.roomId); rr.photos=rr.photos.filter(p=>p!==pid); });
+      render();
+    };
+    div.appendChild(img); div.appendChild(del);
+    grid.insertBefore(div, grid.lastElementChild);
+  }
+}
+
+/* ---------- Export ---------- */
+function safeName(s){ return (s||"klient").normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[^a-zA-Z0-9]+/g,"_").replace(/^_+|_+$/g,""); }
+
+function fieldLine(f, v){
+  if(v===undefined||v===null||v===""||(Array.isArray(v)&&!v.length)) return null;
+  if(f.t==="dims"){ const p=[]; if(v.d)p.push(`délka ${v.d} m`); if(v.s)p.push(`šířka ${v.s} m`); if(v.v)p.push(`výška ${v.v} m`);
+    if(v.d&&v.s){ const m2=(parseFloat(v.d)*parseFloat(v.s)).toFixed(1); p.push(`≈ ${m2} m² podlahy`);} return p.length?p.join(", "):null; }
+  if(Array.isArray(v)) return v.join(", ");
+  return String(v);
+}
+
+function buildMarkdown(i){
+  const dt = new Date().toLocaleDateString("cs-CZ");
+  let md = `# OBHLÍDKA — ${i.klient||"?"}\n\n`;
+  md += `| | |\n|---|---|\n`;
+  md += `| Klient | ${i.klient||"?"} |\n| Telefon | ${i.telefon||"?"} |\n| Adresa | ${i.adresa||"?"} |\n| Datum obhlídky | ${dt} |\n| Vytvořeno | Obhlídková apka v${VERSION} |\n\n`;
+  md += `## Obecné info\n\n`;
+  for(const f of GENERAL_FIELDS){ const l=fieldLine(f, i.general[f.k]); if(l) md += `- **${f.label}:** ${l}\n`; }
+  if(i.poznamka) md += `\n**Zadání klienta / poznámka:**\n${i.poznamka}\n`;
+  md += `\n## Místnosti (${i.rooms.length})\n`;
+  i.rooms.forEach((r,idx)=>{
+    md += `\n### ${idx+1}. ${r.nazev} (${r.typ})\n\n`;
+    const defs = [...COMMON_FIELDS, ...(ROOM_TYPES[ROOM_TYPE_FOR(r.typ)]||[])];
+    for(const f of defs){ const l=fieldLine(f, r.fields[f.k]); if(l) md += `- **${f.label}:** ${l}\n`; }
+    if(r.poznamka) md += `- **Poznámka:** ${r.poznamka}\n`;
+    md += `- **Fotky:** ${r.photos.length} ks → \`fotky/${String(idx+1).padStart(2,"0")}_${safeName(r.nazev)}/\`\n`;
+  });
+  md += `\n---\n*Balíček vygenerován pro AI rozpočtáře Beka. Fotky jsou roztříděné po místnostech ve složce \`fotky/\`. Strojová data v \`obhlidka.json\`.*\n`;
+  return md;
+}
+
+async function exportZip(){
+  const i = getInsp();
+  if(!i.rooms.length && !i.poznamka){ toast("Obhlídka je prázdná."); return; }
+  if(typeof JSZip==="undefined"){ toast("Export vyžaduje internet (JSZip). Zkus to online."); return; }
+  toast("Balím export…");
+  const zip = new JSZip();
+  const base = `OBHLIDKA_${safeName(i.klient)}`;
+  zip.file(`${base}/OBHLIDKA_${safeName(i.klient)}.md`, buildMarkdown(i));
+  zip.file(`${base}/obhlidka.json`, JSON.stringify({version:VERSION, exportovano:new Date().toISOString(), ...i}, null, 2));
+  for(let idx=0; idx<i.rooms.length; idx++){
+    const r = i.rooms[idx];
+    const folder = `${base}/fotky/${String(idx+1).padStart(2,"0")}_${safeName(r.nazev)}`;
+    for(let p=0; p<r.photos.length; p++){
+      const rec = await getPhoto(r.photos[p]);
+      if(rec) zip.file(`${folder}/${safeName(r.nazev)}_${String(p+1).padStart(2,"0")}.jpg`, rec.blob);
+    }
+  }
+  const blob = await zip.generateAsync({type:"blob"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `${base}_${new Date().toISOString().slice(0,10)}.zip`;
+  document.body.appendChild(a); a.click(); a.remove();
+  toast("Export hotový ✓");
+}
+
+/* ---------- Router ---------- */
+function render(){
+  if(state.view==="home") renderHome();
+  else if(state.view==="insp") renderInsp();
+  else if(state.view==="room") renderRoom();
+}
+
+(async function init(){
+  try{ db = await openDB(); }catch(e){ alert("Nepodařilo se otevřít úložiště fotek: "+((e&&e.message)||e||"neznámá chyba")); }
+  render();
+})();
+</script>
+</body>
+</html>
