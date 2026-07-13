@@ -68,7 +68,8 @@
 </header>
 <main id="main"></main>
 <div class="toast" id="toast"></div>
-<input type="file" id="photoInput" accept="image/*" capture="environment" multiple class="hidden">
+<input type="file" id="photoInput" accept="image/*" multiple class="hidden">
+<input type="file" id="attachInput" accept="application/pdf,image/*" multiple class="hidden">
 
 <script>
 "use strict";
@@ -78,57 +79,67 @@
    Export: ZIP s OBHLIDKA_<klient>.md + obhlidka.json + fotky/
    ============================================================ */
 
-const VERSION = "1.0";
+const VERSION = "1.1";
 
 /* ---------- Definice checklistů (upravitelné) ---------- */
 /* Pole typu: select (jedna volba), chips (více voleb), counter, text, textarea, yesno */
 const COMMON_FIELDS = [
   {k:"rozmery", t:"dims", label:"Rozměry (m)"},
-  {k:"steny", t:"chips", label:"Stěny — co se dělá", opts:["malování","štukování","stěrka","škrábání","omítka nová","tapety","bourání příčky","nová příčka","nic"]},
-  {k:"steny_stav", t:"select", label:"Stav stěn", opts:["dobrý","praskliny","nerovné","vlhkost","nutná diagnostika"]},
-  {k:"podlaha", t:"select", label:"Podlaha — plán", opts:["zůstává","vinyl","laminát","dlažba","parkety renovace","koberec","jiné"]},
-  {k:"podlaha_stav", t:"select", label:"Stav podkladu podlahy", opts:["rovný","nutná nivelace","dřevěný záklop","beton poškozený","neznámý"]},
+  {k:"steny", t:"chips", label:"Stěny — co se dělá", opts:["malování","štukování","stěrka","lepidlo + perlinka","škrábání","omítka nová","tapety","bourání příčky","nová příčka zděná","nová příčka SDK","nic"]},
+  {k:"pricka_tloustka", t:"text", label:"Tloušťka nové příčky (mm)", ph:"75 / 100 / 125 / 150"},
+  {k:"steny_stav", t:"chips", label:"Stav stěn (více možností)", opts:["dobrý","praskliny","nerovné","vlhkost","staré lepidlo","nutná diagnostika"]},
+  {k:"podlaha_kryt_stav", t:"select", label:"Podlaha — aktuální krytina", opts:["vinyl/PVC","laminát","parkety/dřevo","dlažba","koberec","beton/potěr","OSB/prkna","jiné"]},
+  {k:"podlaha_podklad", t:"select", label:"Podlaha — aktuální podklad", opts:["beton/potěr","anhydrit","dřevěný záklop/prkna","OSB","škvára/násyp (činžák)","neznámý"]},
+  {k:"podlaha_uprava", t:"chips", label:"Úprava podkladu (více možností)", opts:["nivelace","broušení betonu","OSB rošt","fermacell","suchý podsyp","mokrý potěr","bez úpravy"]},
+  {k:"podlaha_final", t:"select", label:"Podlaha — finální krytina", opts:["vinyl","laminát","dlažba","parkety renovace","dřevo nové","koberec","zůstává","jiné"]},
   {k:"strop", t:"select", label:"Strop", opts:["v pořádku","praskliny","SDK podhled nový","snížení + LED","štuky/lišty"]},
-  {k:"el_zasuvky", t:"counter", label:"Zásuvky (ks)"},
+  {k:"demontaze", t:"chips", label:"Demontáže / vyklizení (více možností)", opts:["vestavěná skříň","kuchyňská linka","nábytek k vyklizení","nábytek zůstává — přesouvat po bytě","podlaha","dveře + zárubně","radiátor","jiné (poznámka)","nic"]},
+  {k:"zarubne", t:"select", label:"Zárubně", opts:["zůstávají","kov — natřít","kov — vybourat","nové obložkové"]},
+  {k:"dvere", t:"select", label:"Dveře", opts:["zůstávají","nové ERKADO","nové Sapeli","posuvné JAP","bez dveří"]},
+  {k:"el_zasuvky", t:"counter", label:"Zásuvky 230V (ks)"},
+  {k:"el_datove", t:"counter", label:"Datové zásuvky (ks)"},
   {k:"el_vypinace", t:"counter", label:"Vypínače (ks)"},
   {k:"el_svetla", t:"counter", label:"Světla / vývody (ks)"},
 ];
 
 const ROOM_TYPES = {
   "Koupelna":[
-    {k:"vana_sprcha", t:"select", label:"Vana / sprcha", opts:["vana","sprchový kout","vana → sprcha","sprcha → vana","obojí"]},
-    {k:"obklady_stav", t:"select", label:"Stav obkladů", opts:["dobré","staré — bourat","vlhkost/plíseň","umakart"]},
+    {k:"koupelna_wc_stav", t:"select", label:"Koupelna + WC — stávající stav", opts:["spojené","oddělené"]},
+    {k:"koupelna_wc_po", t:"select", label:"Koupelna + WC — po rekonstrukci", opts:["spojit","oddělit","beze změny"]},
+    {k:"vana_stav", t:"select", label:"Stávající: vana / sprcha", opts:["vana","sprchový kout","obojí","nic"]},
+    {k:"vana_po", t:"select", label:"Po rekonstrukci bude", opts:["vana","sprchový kout","obojí"]},
     {k:"obklad_format", t:"text", label:"Formát obkladů (přání klienta)", ph:"např. 600×1200"},
     {k:"obklad_vyska", t:"select", label:"Výška obkladu", opts:["do stropu","2 m","1,2 m","jen sprcha/vana"]},
-    {k:"wc_typ", t:"select", label:"WC", opts:["není","kombi","závěsné (Geberit)","kombi → závěsné"]},
+    {k:"wc_typ", t:"select", label:"WC — po rekonstrukci", opts:["není","kombi","závěsné (Geberit)"]},
     {k:"stoupacky", t:"counter", label:"Stoupačky (ks)"},
-    {k:"stoupacky_stav", t:"select", label:"Stav stoupaček", opts:["plast — OK","ocel — měnit","litina — posoudit","neviditelné"]},
+    {k:"stoupacka_material", t:"select", label:"Společná stoupačka — materiál", opts:["plast","litina","ocel/pozink","azbestocement","kombinace","nezjištěno"]},
+    {k:"vzt_napojeni", t:"select", label:"VZT (odvětrání) — napojení", opts:["stávající šachta","nová trasa do šachty","fasáda","střecha","nejasné — ověřit!","bez VZT"]},
+    {k:"vzt_bm", t:"text", label:"VZT trasa — odhad (bm)", ph:"např. 4"},
     {k:"okno", t:"yesno", label:"Okno v koupelně"},
     {k:"nika", t:"yesno", label:"Nika ve sprše"},
     {k:"podlahove_topeni", t:"yesno", label:"El. rohože do podlahy"},
   ],
   "WC":[
-    {k:"wc_typ", t:"select", label:"WC", opts:["kombi","závěsné (Geberit)","kombi → závěsné"]},
-    {k:"obklady_stav", t:"select", label:"Obklady", opts:["zůstávají","bourat + nové","jen malovat"]},
+    {k:"wc_typ", t:"select", label:"WC — po rekonstrukci", opts:["kombi","závěsné (Geberit)"]},
     {k:"stoupacky", t:"counter", label:"Stoupačky (ks)"},
+    {k:"stoupacka_material", t:"select", label:"Společná stoupačka — materiál", opts:["plast","litina","ocel/pozink","azbestocement","kombinace","nezjištěno"]},
+    {k:"vzt_napojeni", t:"select", label:"VZT (odvětrání) — napojení", opts:["stávající šachta","nová trasa do šachty","fasáda","nejasné — ověřit!","bez VZT"]},
   ],
   "Kuchyň":[
     {k:"linka", t:"select", label:"Kuchyňská linka", opts:["zůstává","demontáž","nová na míru","nová IKEA/hotová"]},
     {k:"backsplash", t:"select", label:"Zástěna (backsplash)", opts:["obklad","sklo/deska","jen malovat","zůstává"]},
-    {k:"digestor", t:"select", label:"Digestoř / větrání", opts:["do šachty","recirkulace","není — řešit"]},
+    {k:"digestor", t:"select", label:"Digestoř / větrání", opts:["do šachty","recirkulace","fasáda","není — řešit"]},
+    {k:"vzt_bm", t:"text", label:"Trasa digestoře — odhad (bm)", ph:"např. 3"},
     {k:"plyn", t:"yesno", label:"Plyn v kuchyni"},
     {k:"voda_pripojeni", t:"select", label:"Voda — změna dispozice", opts:["ne","posun dřezu","nové rozvody"]},
   ],
   "Pokoj":[
-    {k:"zarubne", t:"select", label:"Zárubně", opts:["dřevo — zůstávají","kov — natřít","kov — vybourat","nové obložkové"]},
-    {k:"dvere", t:"select", label:"Dveře", opts:["zůstávají","nové","posuvné JAP","bez dveří"]},
     {k:"radiator", t:"select", label:"Radiátor", opts:["zůstává","natřít","vyměnit","přesunout","není"]},
     {k:"okna", t:"select", label:"Okna", opts:["plast — OK","dřevo — natřít","kastlová","měnit (info)"]},
   ],
   "Chodba":[
     {k:"rozvadec", t:"select", label:"Rozvodná skříň", opts:["v pořádku","stará — měnit","přesunout"]},
-    {k:"dvere_vchodove", t:"select", label:"Vchodové dveře", opts:["zůstávají","nové (HT Delta Magnum)","nové — jiné"]},
-    {k:"vestavna_skrin", t:"yesno", label:"Vestavěná skříň"},
+    {k:"vestavna_skrin_nova", t:"yesno", label:"Nová vestavěná skříň"},
   ],
   "Jiná místnost":[]
 };
@@ -142,6 +153,7 @@ const GENERAL_FIELDS = [
   {k:"obydleny", t:"yesno", label:"Bydlí v bytě lidé během reko"},
   {k:"jadro", t:"select", label:"Typ jádra (panelák)", opts:["—","umakart","zděné","moderní/hotové"]},
   {k:"podlahove_topeni", t:"select", label:"Podlahové topení", opts:["ne","teplovodní","el. rohože","plánuje se"]},
+  {k:"vchodove_dvere", t:"select", label:"Vchodové dveře do bytu", opts:["zůstávají","natřít","nové HT Delta Magnum (panelák)","nové — jiné"]},
   {k:"elektro_rozsah", t:"select", label:"Elektro — rozsah", opts:["beze změn","částečné úpravy","kompletně nové rozvody"]},
   {k:"voda_rozsah", t:"select", label:"Instalatér — rozsah", opts:["základ (baterie/sifony)","standard (nové rozvody)","komplet (i stoupačka)"]},
   {k:"sdk", t:"chips", label:"SDK prvky v bytě", opts:["podhledy","snížení+LED","předstěna WC","kastlíky stoupaček","příčky","JAP pouzdro","nika","žádné"]},
@@ -258,6 +270,15 @@ function renderInsp(){
     h += `<span class="chip" onclick="addRoom('${t}')">+ ${t}</span>`;
   h += `</div></div>`;
 
+  h += `<div class="card"><h3>Přílohy (MagicPlan PDF, půdorysy…)</h3>`;
+  for(const p of (i.prilohy||[])){
+    h += `<div class="list-item" style="margin-bottom:8px;cursor:default">
+      <div class="info"><div class="title" style="font-size:14px">📎 ${esc(p.name)}</div></div>
+      <button class="btn-danger" style="border:none;background:none;font-size:18px;cursor:pointer" onclick="delAttach('${p.id}')">×</button>
+    </div>`;
+  }
+  h += `<button class="btn btn-ghost" onclick="pickAttach()">＋ Přidat přílohu</button></div>`;
+
   h += `<div class="card"><h3>Celková poznámka / zadání klienta</h3>
     <textarea placeholder="Co klient chce, dohodnuté detaily, termíny…" onchange="fld('poznamka',this.value)">${esc(i.poznamka)}</textarea>
   </div>`;
@@ -282,7 +303,8 @@ function openRoom(id){ state.roomId=id; state.view="room"; render(); }
 function deleteInsp(){
   if(!confirm("Opravdu smazat celou obhlídku včetně fotek?")) return;
   const i = getInsp();
-  (async()=>{ for(const r of i.rooms) for(const p of r.photos) await delPhoto(p); })();
+  (async()=>{ for(const r of i.rooms) for(const p of r.photos) await delPhoto(p);
+              for(const p of (i.prilohy||[])) await delPhoto(p.id); })();
   saveData(loadData().filter(x=>x.id!==state.inspId));
   state.view="home"; render();
 }
@@ -296,7 +318,9 @@ function renderRoom(){
   let h = `<div class="card"><h3>Název místnosti</h3>
     <input type="text" value="${esc(r.nazev)}" onchange="roomFld('nazev',this.value)"></div>`;
   h += `<div class="card"><h3>Fotky (${r.photos.length})</h3><div class="photo-grid" id="photoGrid">
-    <div class="add-photo" onclick="pickPhotos()">📷+</div></div></div>`;
+    <div class="add-photo" onclick="pickPhotos('camera')">📷<br><small style="font-size:11px">vyfotit</small></div>
+    <div class="add-photo" onclick="pickPhotos('gallery')">🖼<br><small style="font-size:11px">galerie</small></div></div>
+    <div style="font-size:12px;color:var(--muted);margin-top:8px">Tip: foť nativním foťákem (záloha do Google Photos) a sem přidej z galerie.</div></div>`;
   h += `<div class="card"><h3>Základní checklist</h3>${renderFields(COMMON_FIELDS, r.fields, "room")}</div>`;
   if(typeFields.length) h += `<div class="card"><h3>Specifika — ${esc(ROOM_TYPE_FOR(r.typ))}</h3>${renderFields(typeFields, r.fields, "room")}</div>`;
   h += `<div class="card"><h3>Poznámka k místnosti</h3>
@@ -375,7 +399,12 @@ function setDim(scope,k,axis,val){
 }
 
 /* ---------- Fotky ---------- */
-function pickPhotos(){ $("#photoInput").click(); }
+function pickPhotos(mode){
+  const inp = $("#photoInput");
+  if(mode==="camera") inp.setAttribute("capture","environment"); else inp.removeAttribute("capture");
+  inp.click();
+}
+function pickAttach(){ $("#attachInput").click(); }
 document.getElementById("photoInput").addEventListener("change", async e=>{
   const files=[...e.target.files]; e.target.value="";
   if(!files.length) return;
@@ -406,8 +435,27 @@ async function renderPhotoGrid(){
       render();
     };
     div.appendChild(img); div.appendChild(del);
-    grid.insertBefore(div, grid.lastElementChild);
+    grid.appendChild(div);
   }
+}
+
+/* ---------- Přílohy (MagicPlan PDF apod.) ---------- */
+document.getElementById("attachInput").addEventListener("change", async e=>{
+  const files=[...e.target.files]; e.target.value="";
+  if(!files.length) return;
+  toast("Ukládám přílohy…");
+  for(const f of files){
+    const id = uid();
+    await putPhoto({id, blob:f, name:f.name});
+    updateInsp(i=>{ i.prilohy = i.prilohy||[]; i.prilohy.push({id, name:f.name}); });
+  }
+  render();
+});
+async function delAttach(id){
+  if(!confirm("Smazat přílohu?")) return;
+  await delPhoto(id);
+  updateInsp(i=>{ i.prilohy = (i.prilohy||[]).filter(p=>p.id!==id); });
+  render();
 }
 
 /* ---------- Export ---------- */
@@ -429,6 +477,7 @@ function buildMarkdown(i){
   md += `## Obecné info\n\n`;
   for(const f of GENERAL_FIELDS){ const l=fieldLine(f, i.general[f.k]); if(l) md += `- **${f.label}:** ${l}\n`; }
   if(i.poznamka) md += `\n**Zadání klienta / poznámka:**\n${i.poznamka}\n`;
+  if((i.prilohy||[]).length) md += `\n**Přílohy:** ${i.prilohy.length} ks → \`prilohy/\` (${i.prilohy.map(p=>p.name).join(", ")})\n`;
   md += `\n## Místnosti (${i.rooms.length})\n`;
   i.rooms.forEach((r,idx)=>{
     md += `\n### ${idx+1}. ${r.nazev} (${r.typ})\n\n`;
@@ -437,7 +486,7 @@ function buildMarkdown(i){
     if(r.poznamka) md += `- **Poznámka:** ${r.poznamka}\n`;
     md += `- **Fotky:** ${r.photos.length} ks → \`fotky/${String(idx+1).padStart(2,"0")}_${safeName(r.nazev)}/\`\n`;
   });
-  md += `\n---\n*Balíček vygenerován pro AI rozpočtáře Beka. Fotky jsou roztříděné po místnostech ve složce \`fotky/\`. Strojová data v \`obhlidka.json\`.*\n`;
+  md += `\n---\n*Balíček vygenerován pro AI rozpočtáře (skill rozpoctar). Fotky po místnostech ve \`fotky/\`, přílohy v \`prilohy/\`, strojová data v \`obhlidka.json\`.*\n`;
   return md;
 }
 
@@ -450,6 +499,10 @@ async function exportZip(){
   const base = `OBHLIDKA_${safeName(i.klient)}`;
   zip.file(`${base}/OBHLIDKA_${safeName(i.klient)}.md`, buildMarkdown(i));
   zip.file(`${base}/obhlidka.json`, JSON.stringify({version:VERSION, exportovano:new Date().toISOString(), ...i}, null, 2));
+  for(const p of (i.prilohy||[])){
+    const rec = await getPhoto(p.id);
+    if(rec) zip.file(`${base}/prilohy/${p.name}`, rec.blob);
+  }
   for(let idx=0; idx<i.rooms.length; idx++){
     const r = i.rooms[idx];
     const folder = `${base}/fotky/${String(idx+1).padStart(2,"0")}_${safeName(r.nazev)}`;
