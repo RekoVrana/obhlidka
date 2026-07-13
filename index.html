@@ -79,23 +79,24 @@
    Export: ZIP s OBHLIDKA_<klient>.md + obhlidka.json + fotky/
    ============================================================ */
 
-const VERSION = "1.1";
+const VERSION = "1.2";
 
 /* ---------- Definice checklistů (upravitelné) ---------- */
 /* Pole typu: select (jedna volba), chips (více voleb), counter, text, textarea, yesno */
 const COMMON_FIELDS = [
   {k:"rozmery", t:"dims", label:"Rozměry (m)"},
-  {k:"steny", t:"chips", label:"Stěny — co se dělá", opts:["malování","štukování","stěrka","lepidlo + perlinka","škrábání","omítka nová","tapety","bourání příčky","nová příčka zděná","nová příčka SDK","nic"]},
+  {k:"steny", t:"chips", label:"Stěny — co se dělá (prázdné = jako CELÝ BYT)", opts:["malování","štukování","stěrka","lepidlo + perlinka","škrábání","omítka nová","osekání obkladů","ostění a nadpraží (špalety)","tapety","bourání příčky","propojení místností — bourání příčky","nová příčka zděná","nová příčka SDK","nic"]},
   {k:"pricka_tloustka", t:"text", label:"Tloušťka nové příčky (mm)", ph:"75 / 100 / 125 / 150"},
   {k:"steny_stav", t:"chips", label:"Stav stěn (více možností)", opts:["dobrý","praskliny","nerovné","vlhkost","staré lepidlo","nutná diagnostika"]},
-  {k:"podlaha_kryt_stav", t:"select", label:"Podlaha — aktuální krytina", opts:["vinyl/PVC","laminát","parkety/dřevo","dlažba","koberec","beton/potěr","OSB/prkna","jiné"]},
-  {k:"podlaha_podklad", t:"select", label:"Podlaha — aktuální podklad", opts:["beton/potěr","anhydrit","dřevěný záklop/prkna","OSB","škvára/násyp (činžák)","neznámý"]},
-  {k:"podlaha_uprava", t:"chips", label:"Úprava podkladu (více možností)", opts:["nivelace","broušení betonu","OSB rošt","fermacell","suchý podsyp","mokrý potěr","bez úpravy"]},
-  {k:"podlaha_final", t:"select", label:"Podlaha — finální krytina", opts:["vinyl","laminát","dlažba","parkety renovace","dřevo nové","koberec","zůstává","jiné"]},
-  {k:"strop", t:"select", label:"Strop", opts:["v pořádku","praskliny","SDK podhled nový","snížení + LED","štuky/lišty"]},
-  {k:"demontaze", t:"chips", label:"Demontáže / vyklizení (více možností)", opts:["vestavěná skříň","kuchyňská linka","nábytek k vyklizení","nábytek zůstává — přesouvat po bytě","podlaha","dveře + zárubně","radiátor","jiné (poznámka)","nic"]},
-  {k:"zarubne", t:"select", label:"Zárubně", opts:["zůstávají","kov — natřít","kov — vybourat","nové obložkové"]},
-  {k:"dvere", t:"select", label:"Dveře", opts:["zůstávají","nové ERKADO","nové Sapeli","posuvné JAP","bez dveří"]},
+  {k:"podlaha_kryt_stav", t:"chips", label:"Podlaha — aktuální krytina (více vrstev = více možností)", opts:["vinyl","PVC","laminát","parkety/dřevo","dlažba","koberec","beton/potěr","OSB/prkna","jiné"]},
+  {k:"podlaha_podklad", t:"select", label:"Podlaha — aktuální podklad (prázdné = jako CELÝ BYT)", opts:["beton/potěr","anhydrit","stará nivelace/stěrka","dřevěný záklop/prkna","OSB","škvára/násyp (činžák)","neznámý"]},
+  {k:"podlaha_uprava", t:"chips", label:"Úprava podkladu (prázdné = jako CELÝ BYT)", opts:["nivelace","broušení betonu","OSB rošt","fermacell","suchý podsyp","mokrý potěr","bez úpravy"]},
+  {k:"podlaha_final", t:"select", label:"Podlaha — finální krytina (prázdné = jako CELÝ BYT)", opts:["vinyl","laminát","PVC","dlažba","parkety renovace","dřevo nové","koberec","zůstává","jiné"]},
+  {k:"strop_stav", t:"chips", label:"Strop — stávající stav", opts:["v pořádku","praskliny","nerovný","štuky/lišty","vlhkost"]},
+  {k:"strop_plan", t:"select", label:"Strop — plán (prázdné = jako CELÝ BYT)", opts:["nic","vyrovnat stěrkou","SDK podhled","snížení + LED"]},
+  {k:"demontaze", t:"chips", label:"Demontáže / vyklizení (více možností)", opts:["vestavěná skříň","kuchyňská linka","nábytek k vyklizení","nábytek zůstává — přesouvat po bytě","stěhování do skladu Vrána a zpět","uskladnění ve skladu Vrána","podlaha","dveře + zárubně","radiátor","jiné (poznámka)","nic"]},
+  {k:"zarubne", t:"select", label:"Zárubně", opts:["zůstávají","kov — natřít","kov — vybourat","nové obložkové","volný průchod — bez zárubně","nový stavební otvor + obložky"]},
+  {k:"dvere", t:"select", label:"Dveře", opts:["zůstávají","nové ERKADO","nové Sapeli","posuvné JAP","průchod bez dveří"]},
   {k:"el_zasuvky", t:"counter", label:"Zásuvky 230V (ks)"},
   {k:"el_datove", t:"counter", label:"Datové zásuvky (ks)"},
   {k:"el_vypinace", t:"counter", label:"Vypínače (ks)"},
@@ -104,6 +105,7 @@ const COMMON_FIELDS = [
 
 const ROOM_TYPES = {
   "Koupelna":[
+    {k:"demontaze_koupelna", t:"chips", label:"Demontáže v koupelně", opts:["vana","sprchový kout","WC","umyvadlo + skříňka","boiler","žebřík/radiátor","umakartové jádro","obklady + dlažba","bidet","pračka — odpojit"]},
     {k:"koupelna_wc_stav", t:"select", label:"Koupelna + WC — stávající stav", opts:["spojené","oddělené"]},
     {k:"koupelna_wc_po", t:"select", label:"Koupelna + WC — po rekonstrukci", opts:["spojit","oddělit","beze změny"]},
     {k:"vana_stav", t:"select", label:"Stávající: vana / sprcha", opts:["vana","sprchový kout","obojí","nic"]},
@@ -130,16 +132,20 @@ const ROOM_TYPES = {
     {k:"backsplash", t:"select", label:"Zástěna (backsplash)", opts:["obklad","sklo/deska","jen malovat","zůstává"]},
     {k:"digestor", t:"select", label:"Digestoř / větrání", opts:["do šachty","recirkulace","fasáda","není — řešit"]},
     {k:"vzt_bm", t:"text", label:"Trasa digestoře — odhad (bm)", ph:"např. 3"},
-    {k:"plyn", t:"yesno", label:"Plyn v kuchyni"},
+    {k:"plyn", t:"select", label:"Plyn v kuchyni", opts:["je — zaslepit","zůstává — nutná revize","není — chtějí zavést","není a nebude"]},
     {k:"voda_pripojeni", t:"select", label:"Voda — změna dispozice", opts:["ne","posun dřezu","nové rozvody"]},
+    {k:"stoupacky", t:"counter", label:"Stoupačky (ks)"},
+    {k:"stoupacka_material", t:"select", label:"Stoupačka — materiál", opts:["plast","litina","ocel/pozink","azbestocement","kombinace","nezjištěno"]},
   ],
   "Pokoj":[
-    {k:"radiator", t:"select", label:"Radiátor", opts:["zůstává","natřít","vyměnit","přesunout","není"]},
+    {k:"radiator", t:"chips", label:"Radiátor (více možností)", opts:["zůstává","natřít","vyměnit","přesunout","odstranit","není"]},
     {k:"okna", t:"select", label:"Okna", opts:["plast — OK","dřevo — natřít","kastlová","měnit (info)"]},
   ],
   "Chodba":[
     {k:"rozvadec", t:"select", label:"Rozvodná skříň", opts:["v pořádku","stará — měnit","přesunout"]},
     {k:"vestavna_skrin_nova", t:"yesno", label:"Nová vestavěná skříň"},
+    {k:"stoupacky", t:"counter", label:"Stoupačky (ks)"},
+    {k:"stoupacka_material", t:"select", label:"Stoupačka — materiál", opts:["plast","litina","ocel/pozink","azbestocement","kombinace","nezjištěno"]},
   ],
   "Jiná místnost":[]
 };
@@ -153,10 +159,17 @@ const GENERAL_FIELDS = [
   {k:"obydleny", t:"yesno", label:"Bydlí v bytě lidé během reko"},
   {k:"jadro", t:"select", label:"Typ jádra (panelák)", opts:["—","umakart","zděné","moderní/hotové"]},
   {k:"podlahove_topeni", t:"select", label:"Podlahové topení", opts:["ne","teplovodní","el. rohože","plánuje se"]},
+  {k:"pt_kde", t:"text", label:"Podlahové topení — kde", ph:"např. jen koupelna / celý byt"},
   {k:"vchodove_dvere", t:"select", label:"Vchodové dveře do bytu", opts:["zůstávají","natřít","nové HT Delta Magnum (panelák)","nové — jiné"]},
   {k:"elektro_rozsah", t:"select", label:"Elektro — rozsah", opts:["beze změn","částečné úpravy","kompletně nové rozvody"]},
-  {k:"voda_rozsah", t:"select", label:"Instalatér — rozsah", opts:["základ (baterie/sifony)","standard (nové rozvody)","komplet (i stoupačka)"]},
-  {k:"sdk", t:"chips", label:"SDK prvky v bytě", opts:["podhledy","snížení+LED","předstěna WC","kastlíky stoupaček","příčky","JAP pouzdro","nika","žádné"]},
+  {k:"voda_rozsah", t:"select", label:"Instalatér — rozsah", opts:["základ — výměna baterií/sifonů","standard — nové rozvody PPR+HT","komplet — rozvody + zásah do stoupaček"]},
+  {k:"sdk", t:"chips", label:"SDK prvky — PLÁN (co se bude dělat)", opts:["podhledy","snížení+LED","předstěna WC","kastlíky stoupaček","příčky","JAP pouzdro","nika","žádné"]},
+  {k:"sdk_kde", t:"text", label:"SDK — ve kterých místnostech", ph:"např. chodba + koupelna"},
+  {k:"byt_steny", t:"chips", label:"🏠 CELÝ BYT: stěny — co se dělá (u místností pak jen odchylky)", opts:["malování","štukování","stěrka","lepidlo + perlinka","škrábání","omítka nová","osekání obkladů","nic"]},
+  {k:"byt_strop", t:"select", label:"🏠 CELÝ BYT: strop — plán", opts:["nic","vyrovnat stěrkou","SDK podhledy","snížení + LED"]},
+  {k:"byt_podklad", t:"select", label:"🏠 CELÝ BYT: podlaha — aktuální podklad", opts:["beton/potěr","anhydrit","stará nivelace/stěrka","dřevěný záklop/prkna","OSB","škvára/násyp (činžák)","mix — viz místnosti"]},
+  {k:"byt_podlaha_uprava", t:"chips", label:"🏠 CELÝ BYT: úprava podkladu", opts:["nivelace","broušení betonu","OSB rošt","fermacell","suchý podsyp","mokrý potěr","bez úpravy"]},
+  {k:"byt_podlaha_final", t:"select", label:"🏠 CELÝ BYT: finální krytina", opts:["vinyl","laminát","PVC","dlažba","parkety renovace","dřevo nové","koberec","mix — viz místnosti"]},
 ];
 
 /* ---------- Stav ---------- */
@@ -283,7 +296,7 @@ function renderInsp(){
     <textarea placeholder="Co klient chce, dohodnuté detaily, termíny…" onchange="fld('poznamka',this.value)">${esc(i.poznamka)}</textarea>
   </div>`;
 
-  h += `<button class="btn btn-primary" onclick="exportZip()">📦 Exportovat balíček pro Beku</button>`;
+  h += `<button class="btn btn-primary" onclick="exportZip()">📦 Exportovat balíček pro rozpočtáře</button>`;
   h += `<button class="btn btn-danger" onclick="deleteInsp()">Smazat obhlídku</button>`;
   $("#main").innerHTML = h;
 }
@@ -476,6 +489,8 @@ function buildMarkdown(i){
   md += `| Klient | ${i.klient||"?"} |\n| Telefon | ${i.telefon||"?"} |\n| Adresa | ${i.adresa||"?"} |\n| Datum obhlídky | ${dt} |\n| Vytvořeno | Obhlídková apka v${VERSION} |\n\n`;
   md += `## Obecné info\n\n`;
   for(const f of GENERAL_FIELDS){ const l=fieldLine(f, i.general[f.k]); if(l) md += `- **${f.label}:** ${l}\n`; }
+  if(["byt_steny","byt_strop","byt_podklad","byt_podlaha_uprava","byt_podlaha_final"].some(k=>{const v=i.general[k];return v&&(!Array.isArray(v)||v.length);}))
+    md += `\n*Pozn.: parametry 🏠 CELÝ BYT platí pro všechny místnosti — u místností jsou uvedeny jen odchylky.*\n`;
   if(i.poznamka) md += `\n**Zadání klienta / poznámka:**\n${i.poznamka}\n`;
   if((i.prilohy||[]).length) md += `\n**Přílohy:** ${i.prilohy.length} ks → \`prilohy/\` (${i.prilohy.map(p=>p.name).join(", ")})\n`;
   md += `\n## Místnosti (${i.rooms.length})\n`;
