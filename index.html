@@ -59,12 +59,17 @@
   .counter button{width:38px; height:38px; border-radius:8px; border:1px solid var(--border); background:#fff; font-size:19px; cursor:pointer;}
   .counter span{min-width:28px; text-align:center; font-weight:600;}
   .version{text-align:center; color:var(--muted); font-size:12px; margin-top:20px;}
+  .sync-btn{background:none;border:none;font-size:18px;cursor:pointer;color:#fff;position:relative;padding:2px 8px 2px 4px;}
+  .sync-btn .dot{position:absolute;bottom:1px;right:3px;width:9px;height:9px;border-radius:50%;border:1.5px solid var(--primary);}
+  .dot-ok{background:#3ddc84;} .dot-pend{background:#f0ad4e;} .dot-off{background:#9aa7b1;}
+  .ph .loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--muted);}
 </style>
 </head>
 <body>
 <header>
   <button class="back-btn hidden" id="backBtn" onclick="goBack()">‹</button>
   <h1 id="headerTitle">Obhlídky — Vrána</h1>
+  <button class="sync-btn hidden" id="syncBtn" onclick="syncBtnTap()">☁️<span class="dot dot-off" id="syncDot"></span></button>
 </header>
 <main id="main"></main>
 <div class="toast" id="toast"></div>
@@ -74,12 +79,31 @@
 <script>
 "use strict";
 /* ============================================================
-   Obhlídková apka — Rekonstrukce Vrána  (v1.0)
+   Obhlídková apka — Rekonstrukce Vrána  (v2.0)
    Jeden soubor. Data: localStorage (text) + IndexedDB (fotky).
+   NOVĚ: cloud sync přes Firebase (Firestore) — obhlídky se
+   synchronizují mezi PC a telefonem. Viz NAVOD_FIREBASE.md.
    Export: ZIP s OBHLIDKA_<klient>.md + obhlidka.json + fotky/
    ============================================================ */
 
-const VERSION = "1.2";
+const VERSION = "2.0";
+
+/* ============================================================
+   CLOUD SYNC — Firebase konfigurace
+   1) Založ projekt na https://console.firebase.google.com
+   2) Přidej webovou aplikaci (</>) a zkopíruj sem firebaseConfig
+   3) Zapni Authentication → Google a vytvoř Firestore Database
+   Podrobný návod: NAVOD_FIREBASE.md v repozitáři.
+   Dokud je null, apka jede jen lokálně (bez synchronizace).
+   ============================================================ */
+window.FIREBASE_CONFIG = {
+  apiKey: "AIzaSyBSpoxnmD38tAl9-8hin1tejz_pliZ7DkQ",
+  authDomain: "vrana-obhlidky.firebaseapp.com",
+  projectId: "vrana-obhlidky",
+  storageBucket: "vrana-obhlidky.firebasestorage.app",
+  messagingSenderId: "618083572567",
+  appId: "1:618083572567:web:2d8c5ad5dbc6908a163c12"
+};
 
 /* ---------- Definice checklistů (upravitelné) ---------- */
 /* Pole typu: select (jedna volba), chips (více voleb), counter, text, textarea, yesno */
@@ -179,7 +203,7 @@ let db = null;
 function loadData(){ try{ return JSON.parse(localStorage.getItem("vrana_obhlidky")||"[]"); }catch(e){ return []; } }
 function saveData(d){ localStorage.setItem("vrana_obhlidky", JSON.stringify(d)); }
 function getInsp(){ return loadData().find(i=>i.id===state.inspId); }
-function updateInsp(fn){ const d=loadData(); const i=d.find(x=>x.id===state.inspId); if(i){ fn(i); i.updated=Date.now(); saveData(d);} }
+function updateInsp(fn){ const d=loadData(); const i=d.find(x=>x.id===state.inspId); if(i){ fn(i); i.updated=Date.now(); saveData(d); queuePush(i.id);} }
 function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,7); }
 
 /* ---------- IndexedDB pro fotky ---------- */
@@ -194,6 +218,194 @@ function openDB(){
 function putPhoto(rec){ return new Promise((res,rej)=>{ const t=db.transaction("photos","readwrite"); t.objectStore("photos").put(rec); t.oncomplete=res; t.onerror=()=>rej(t.error); }); }
 function getPhoto(id){ return new Promise((res,rej)=>{ const r=db.transaction("photos").objectStore("photos").get(id); r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); }); }
 function delPhoto(id){ return new Promise((res,rej)=>{ const t=db.transaction("photos","readwrite"); t.objectStore("photos").delete(id); t.oncomplete=res; t.onerror=()=>rej(t.error); }); }
+
+/* ============================================================
+   CLOUD SYNC ENGINE
+   - Obhlídky = dokumenty ve Firestore kolekci "obhlidky" (last-write-wins dle `updated`)
+   - Smazání = tombstone {deleted:true} → nikdy se "neoživí" z offline zařízení
+   - Fotky/přílohy = base64 po chunkách v kolekci "fotky" (funguje na free Spark plánu)
+   - Fronta operací v localStorage → offline změny se doskladní po připojení
+   ============================================================ */
+const SYNC = { ready:false, user:null, unsub:null, firstSnap:true, timers:{}, busy:false };
+
+function loadQueue(){ try{ return JSON.parse(localStorage.getItem("vrana_sync_queue")||"{}"); }catch(e){ return {}; } }
+function saveQueue(q){ localStorage.setItem("vrana_sync_queue", JSON.stringify(q)); updateSyncUI(); }
+function queueOp(type,id){ const q=loadQueue(); q[type]=q[type]||{}; q[type][id]=Date.now(); saveQueue(q); }
+function unqueueOp(type,id){ const q=loadQueue(); if(q[type]){ delete q[type][id]; saveQueue(q); } }
+function queueSize(){ const q=loadQueue(); let n=0; for(const t in q) n+=Object.keys(q[t]).length; return n; }
+
+function photosSynced(){ try{ return JSON.parse(localStorage.getItem("vrana_photos_synced")||"{}"); }catch(e){ return {}; } }
+function markPhotoSynced(id,on){ const m=photosSynced(); if(on) m[id]=1; else delete m[id]; localStorage.setItem("vrana_photos_synced", JSON.stringify(m)); }
+
+/* Push obhlídky s debounce (při psaní neodesílat každý znak) */
+function queuePush(id){
+  queueOp("push", id);
+  clearTimeout(SYNC.timers[id]);
+  SYNC.timers[id] = setTimeout(processQueue, 1200);
+}
+/* Zařadí do fronty i fotky/přílohy obhlídky, které ještě nejsou v cloudu */
+function queueInspPhotos(i){
+  const synced = photosSynced();
+  for(const r of (i.rooms||[])) for(const p of r.photos) if(!synced[p]) queueOp("photoPush", p);
+  for(const p of (i.prilohy||[])) if(!synced[p.id]) queueOp("photoPush", p.id);
+}
+
+function blobToB64(blob){
+  return new Promise((res,rej)=>{
+    const fr=new FileReader();
+    fr.onload=()=>res(fr.result.split(",")[1]);
+    fr.onerror=()=>rej(fr.error);
+    fr.readAsDataURL(blob);
+  });
+}
+function b64ToBlob(b64, type){
+  const bin=atob(b64); const arr=new Uint8Array(bin.length);
+  for(let j=0;j<bin.length;j++) arr[j]=bin.charCodeAt(j);
+  return new Blob([arr], {type: type||"image/jpeg"});
+}
+
+/* Fotka odkudkoliv: lokální IndexedDB → jinak stáhnout z cloudu a uložit lokálně */
+async function getPhotoAnywhere(id){
+  const rec = await getPhoto(id);
+  if(rec) return rec;
+  if(!(window.cloud && SYNC.user)) return null;
+  try{
+    const remote = await window.cloud.getPhoto(id);
+    if(!remote) return null;
+    const rec2 = {id, blob: b64ToBlob(remote.b64, remote.type)};
+    if(remote.name) rec2.name = remote.name;
+    await putPhoto(rec2);
+    markPhotoSynced(id, true);
+    return rec2;
+  }catch(e){ console.warn("cloud photo fetch fail", id, e); return null; }
+}
+
+/* Zpracování fronty — jedna operace po druhé, chyby nechají položku ve frontě */
+async function processQueue(){
+  if(SYNC.busy || !window.cloud || !SYNC.user) { updateSyncUI(); return; }
+  SYNC.busy = true;
+  try{
+    const q = loadQueue();
+    for(const id of Object.keys(q.tomb||{})){
+      await window.cloud.pushInsp({id, deleted:true, updated: q.tomb[id]>1 ? q.tomb[id] : Date.now()});
+      unqueueOp("tomb", id);
+    }
+    for(const id of Object.keys(q.push||{})){
+      const i = loadData().find(x=>x.id===id);
+      if(i){ queueInspPhotos(i); await window.cloud.pushInsp(i); }
+      unqueueOp("push", id);
+    }
+    for(const id of Object.keys((loadQueue()).photoPush||{})){
+      const rec = await getPhoto(id);
+      if(rec){
+        const b64 = await blobToB64(rec.blob);
+        await window.cloud.pushPhoto(id, b64, rec.name||rec.blob.name||null, rec.blob.type||null);
+        markPhotoSynced(id, true);
+      }
+      unqueueOp("photoPush", id);
+    }
+    for(const id of Object.keys((loadQueue()).photoDel||{})){
+      await window.cloud.deletePhoto(id);
+      markPhotoSynced(id, false);
+      unqueueOp("photoDel", id);
+    }
+  }catch(e){ console.warn("sync fail (zkusím znovu)", e); }
+  SYNC.busy = false;
+  updateSyncUI();
+}
+
+/* Příchozí změny z cloudu → sloučit do localStorage (last-write-wins) */
+function applyRemote(remoteList){
+  const local = loadData();
+  const byId = {}; local.forEach(i=>byId[i.id]=i);
+  const remoteIds = {};
+  let changed = false;
+  const _q = loadQueue();
+  const pendingPush = _q.push || {};
+  const pendingTomb = _q.tomb || {};
+
+  for(const r of remoteList){
+    remoteIds[r.id] = 1;
+    if(pendingTomb[r.id]) continue; // lokálně smazáno, tombstone ještě neodešel
+    const l = byId[r.id];
+    if(r.deleted){
+      if(l){ // smazáno na jiném zařízení
+        (async()=>{ for(const rm of (l.rooms||[])) for(const p of rm.photos) await delPhoto(p).catch(()=>{});
+                    for(const p of (l.prilohy||[])) await delPhoto(p.id).catch(()=>{}); })();
+        delete byId[r.id]; changed = true;
+        if(state.inspId===r.id){ state.view="home"; state.inspId=null; }
+      }
+      continue;
+    }
+    if(!l || (r.updated||0) > (l.updated||0)){
+      if(l) cleanupOrphanPhotos(l, r);
+      byId[r.id] = r; changed = true;
+    } else if(l && (l.updated||0) > (r.updated||0) && !pendingPush[l.id]){
+      queuePush(l.id); // lokální je novější → poslat nahoru
+    }
+  }
+  /* První snapshot: lokální obhlídky, které v cloudu nejsou, poslat nahoru */
+  if(SYNC.firstSnap){
+    SYNC.firstSnap = false;
+    for(const i of local) if(!remoteIds[i.id]) queuePush(i.id);
+  }
+  if(changed){
+    saveData(Object.values(byId));
+    deferredRender();
+  }
+}
+
+/* Při přepsání obhlídky novější verzí smazat lokální bloby fotek, které už neexistují */
+function cleanupOrphanPhotos(oldI, newI){
+  const keep = {};
+  for(const r of (newI.rooms||[])) for(const p of r.photos) keep[p]=1;
+  for(const p of (newI.prilohy||[])) keep[p.id]=1;
+  (async()=>{
+    for(const r of (oldI.rooms||[])) for(const p of r.photos) if(!keep[p]) await delPhoto(p).catch(()=>{});
+    for(const p of (oldI.prilohy||[])) if(!keep[p.id]) await delPhoto(p.id).catch(()=>{});
+  })();
+}
+
+/* Render až po dopsání — nechceme uživateli sebrat focus z inputu */
+function deferredRender(){
+  const ae = document.activeElement;
+  if(ae && (ae.tagName==="INPUT"||ae.tagName==="TEXTAREA")){
+    ae.addEventListener("blur", ()=>render(), {once:true});
+  } else render();
+}
+
+function updateSyncUI(){
+  const btn = $("#syncBtn"), dot = $("#syncDot");
+  if(!btn) return;
+  if(!window.cloud){ btn.classList.add("hidden"); return; }
+  btn.classList.remove("hidden");
+  if(!SYNC.user){ dot.className = "dot dot-off"; btn.title = "Přihlásit se pro synchronizaci"; }
+  else if(queueSize()>0){ dot.className = "dot dot-pend"; btn.title = "Synchronizuji…"; }
+  else { dot.className = "dot dot-ok"; btn.title = "Synchronizováno · " + (SYNC.user.email||""); }
+}
+
+function syncBtnTap(){
+  if(!window.cloud) return;
+  if(!SYNC.user){ window.cloud.signIn(); return; }
+  if(confirm("Přihlášeno: " + (SYNC.user.email||"") + "\n\nOdhlásit se? (Data zůstanou v zařízení, jen se přestanou synchronizovat.)"))
+    window.cloud.signOut();
+}
+
+/* Napojení na cloud vrstvu (module script dole) */
+document.addEventListener("cloud-ready", ()=>{ SYNC.ready = true; updateSyncUI(); });
+document.addEventListener("cloud-user", e=>{
+  SYNC.user = e.detail;
+  if(SYNC.unsub){ SYNC.unsub(); SYNC.unsub = null; }
+  SYNC.firstSnap = true;
+  if(SYNC.user){
+    SYNC.unsub = window.cloud.subscribe(applyRemote, err=>{ console.warn("subscribe err", err); toast("Sync: " + (err&&err.code==="permission-denied" ? "účet nemá přístup (viz pravidla Firestore)" : "chyba připojení")); });
+    processQueue();
+    toast("Synchronizace zapnuta ✓");
+  }
+  updateSyncUI();
+});
+window.addEventListener("online", processQueue);
+setInterval(processQueue, 25000);
 
 /* Komprese fotky na max 1600 px, JPEG 0.8 */
 function compressImage(file){
@@ -250,7 +462,7 @@ function renderHome(){
 function newInsp(){
   const d = loadData();
   const insp = { id:uid(), klient:"", telefon:"", adresa:"", general:{}, poznamka:"", rooms:[], created:Date.now(), updated:Date.now() };
-  d.push(insp); saveData(d);
+  d.push(insp); saveData(d); queuePush(insp.id);
   state.inspId = insp.id; state.view = "insp"; render();
 }
 function openInsp(id){ state.inspId=id; state.view="insp"; render(); }
@@ -314,11 +526,14 @@ function addRoom(typ){
 function openRoom(id){ state.roomId=id; state.view="room"; render(); }
 
 function deleteInsp(){
-  if(!confirm("Opravdu smazat celou obhlídku včetně fotek?")) return;
+  if(!confirm("Opravdu smazat celou obhlídku včetně fotek? (Smaže se na všech zařízeních.)")) return;
   const i = getInsp();
-  (async()=>{ for(const r of i.rooms) for(const p of r.photos) await delPhoto(p);
-              for(const p of (i.prilohy||[])) await delPhoto(p.id); })();
+  (async()=>{ for(const r of i.rooms) for(const p of r.photos){ await delPhoto(p); queueOp("photoDel", p); }
+              for(const p of (i.prilohy||[])){ await delPhoto(p.id); queueOp("photoDel", p.id); } })();
   saveData(loadData().filter(x=>x.id!==state.inspId));
+  unqueueOp("push", state.inspId);
+  queueOp("tomb", state.inspId);
+  processQueue();
   state.view="home"; render();
 }
 
@@ -348,7 +563,7 @@ function roomFld(k,v){ updateInsp(i=>{ const r=i.rooms.find(x=>x.id===state.room
 function deleteRoom(){
   if(!confirm("Smazat místnost včetně fotek?")) return;
   const i=getInsp(); const r=i.rooms.find(x=>x.id===state.roomId);
-  (async()=>{ for(const p of r.photos) await delPhoto(p); })();
+  (async()=>{ for(const p of r.photos){ await delPhoto(p); queueOp("photoDel", p); } })();
   updateInsp(x=>{ x.rooms = x.rooms.filter(y=>y.id!==state.roomId); });
   goBack();
 }
@@ -427,6 +642,7 @@ document.getElementById("photoInput").addEventListener("change", async e=>{
       const blob = await compressImage(f);
       const id = uid();
       await putPhoto({id, blob});
+      queueOp("photoPush", id);
       updateInsp(i=>{ const r=i.rooms.find(x=>x.id===state.roomId); if(r) r.photos.push(id); });
     }catch(err){ toast("Chyba u fotky: "+err.message); }
   }
@@ -437,13 +653,14 @@ async function renderPhotoGrid(){
   const i=getInsp(); const r=i && i.rooms.find(x=>x.id===state.roomId); if(!r) return;
   const grid=$("#photoGrid"); if(!grid) return;
   for(const pid of r.photos){
-    const rec = await getPhoto(pid); if(!rec) continue;
+    const rec = await getPhotoAnywhere(pid); if(!rec) continue;
     const div=document.createElement("div"); div.className="ph";
     const img=document.createElement("img"); img.src=URL.createObjectURL(rec.blob);
     const del=document.createElement("button"); del.className="del"; del.textContent="×";
     del.onclick=async ev=>{ ev.stopPropagation();
       if(!confirm("Smazat fotku?")) return;
       await delPhoto(pid);
+      queueOp("photoDel", pid);
       updateInsp(x=>{ const rr=x.rooms.find(y=>y.id===state.roomId); rr.photos=rr.photos.filter(p=>p!==pid); });
       render();
     };
@@ -460,6 +677,7 @@ document.getElementById("attachInput").addEventListener("change", async e=>{
   for(const f of files){
     const id = uid();
     await putPhoto({id, blob:f, name:f.name});
+    queueOp("photoPush", id);
     updateInsp(i=>{ i.prilohy = i.prilohy||[]; i.prilohy.push({id, name:f.name}); });
   }
   render();
@@ -467,6 +685,7 @@ document.getElementById("attachInput").addEventListener("change", async e=>{
 async function delAttach(id){
   if(!confirm("Smazat přílohu?")) return;
   await delPhoto(id);
+  queueOp("photoDel", id);
   updateInsp(i=>{ i.prilohy = (i.prilohy||[]).filter(p=>p.id!==id); });
   render();
 }
@@ -515,14 +734,14 @@ async function exportZip(){
   zip.file(`${base}/OBHLIDKA_${safeName(i.klient)}.md`, buildMarkdown(i));
   zip.file(`${base}/obhlidka.json`, JSON.stringify({version:VERSION, exportovano:new Date().toISOString(), ...i}, null, 2));
   for(const p of (i.prilohy||[])){
-    const rec = await getPhoto(p.id);
+    const rec = await getPhotoAnywhere(p.id);
     if(rec) zip.file(`${base}/prilohy/${p.name}`, rec.blob);
   }
   for(let idx=0; idx<i.rooms.length; idx++){
     const r = i.rooms[idx];
     const folder = `${base}/fotky/${String(idx+1).padStart(2,"0")}_${safeName(r.nazev)}`;
     for(let p=0; p<r.photos.length; p++){
-      const rec = await getPhoto(r.photos[p]);
+      const rec = await getPhotoAnywhere(r.photos[p]);
       if(rec) zip.file(`${folder}/${safeName(r.nazev)}_${String(p+1).padStart(2,"0")}.jpg`, rec.blob);
     }
   }
@@ -541,10 +760,78 @@ function render(){
   else if(state.view==="room") renderRoom();
 }
 
+document.addEventListener("cloud-toast", e=>toast(e.detail));
+
 (async function init(){
   try{ db = await openDB(); }catch(e){ alert("Nepodařilo se otevřít úložiště fotek: "+((e&&e.message)||e||"neznámá chyba")); }
   render();
+  updateSyncUI();
 })();
+</script>
+
+<script type="module">
+/* ============================================================
+   Firebase cloud vrstva — načte se jen když je vyplněný
+   window.FIREBASE_CONFIG. Bez internetu selže potichu
+   a apka jede dál čistě lokálně.
+   ============================================================ */
+if(window.FIREBASE_CONFIG && window.FIREBASE_CONFIG.apiKey){
+  try{
+    const {initializeApp} = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js");
+    const {getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut} = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js");
+    const {initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, setDoc, getDoc, deleteDoc, onSnapshot} = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js");
+
+    const app  = initializeApp(window.FIREBASE_CONFIG);
+    const auth = getAuth(app);
+    const fs   = initializeFirestore(app, {localCache: persistentLocalCache({tabManager: persistentMultipleTabManager()})});
+    const CHUNK = 700000; /* base64 znaků na jeden Firestore dokument (limit 1 MB) */
+
+    window.cloud = {
+      signIn(){
+        signInWithPopup(auth, new GoogleAuthProvider()).catch(e=>{
+          const popupFail = e && ["auth/popup-blocked","auth/operation-not-supported-in-this-environment","auth/cancelled-popup-request"].includes(e.code);
+          if(popupFail) signInWithRedirect(auth, new GoogleAuthProvider());
+          else if(e && e.code!=="auth/popup-closed-by-user")
+            document.dispatchEvent(new CustomEvent("cloud-toast",{detail:"Přihlášení selhalo: "+((e&&e.code)||e)}));
+        });
+      },
+      signOut(){ signOut(auth); },
+      pushInsp(i){ return setDoc(doc(fs,"obhlidky",i.id), JSON.parse(JSON.stringify(i))); },
+      subscribe(cb, onErr){
+        return onSnapshot(collection(fs,"obhlidky"), snap=>cb(snap.docs.map(d=>d.data())), onErr);
+      },
+      async pushPhoto(id, b64, name, type){
+        const n = Math.ceil(b64.length/CHUNK) || 1;
+        for(let c=0;c<n;c++) await setDoc(doc(fs,"fotky",id,"ch",String(c)), {b64: b64.slice(c*CHUNK,(c+1)*CHUNK)});
+        await setDoc(doc(fs,"fotky",id), {chunks:n, name:name||null, type:type||null, size:b64.length});
+      },
+      async getPhoto(id){
+        const m = await getDoc(doc(fs,"fotky",id));
+        if(!m.exists()) return null;
+        const meta = m.data();
+        let b64 = "";
+        for(let c=0;c<meta.chunks;c++){
+          const ch = await getDoc(doc(fs,"fotky",id,"ch",String(c)));
+          if(!ch.exists()) return null; /* nekompletní upload — zkusit později */
+          b64 += ch.data().b64;
+        }
+        return {b64, name:meta.name, type:meta.type};
+      },
+      async deletePhoto(id){
+        const m = await getDoc(doc(fs,"fotky",id)).catch(()=>null);
+        const n = (m && m.exists()) ? (m.data().chunks||0) : 0;
+        for(let c=0;c<n;c++) await deleteDoc(doc(fs,"fotky",id,"ch",String(c))).catch(()=>{});
+        await deleteDoc(doc(fs,"fotky",id)).catch(()=>{});
+      },
+    };
+
+    getRedirectResult(auth).catch(()=>{});
+    onAuthStateChanged(auth, u=>document.dispatchEvent(new CustomEvent("cloud-user",{detail:u})));
+    document.dispatchEvent(new Event("cloud-ready"));
+  }catch(e){
+    console.warn("Firebase se nepodařilo načíst (offline?):", e);
+  }
+}
 </script>
 </body>
 </html>
